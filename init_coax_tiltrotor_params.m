@@ -21,6 +21,26 @@ p.model_name = 'coax_tiltrotor_control_dynamics';
 % 第二个参数可以临时覆盖 p.sim.fixed_step。
 p.sim.fixed_step = 0.02;
 p.sim.stop_time = 15.0;
+p.sim.enable_logging = true;
+p.sim.enable_scopes = true;
+
+% 实时同步设置：
+%   enable_realtime_sync：
+%       是否在 Simulink 模型中加入 Simulink Desktop Real-Time 的
+%       Real-Time Synchronization 块。
+%       普通 demo 默认为 false；接手柄实时控制时由
+%       run_coax_tiltrotor_realtime.m 改为 true。
+%
+%   rt_sync_max_missed_ticks：
+%       允许连续错过的实时节拍数。数值太小会更容易报错，数值太大则
+%       可能掩盖模型跟不上真实时间的问题。
+%
+%   rt_sync_yield_when_waiting：
+%       等待真实时间时是否把 CPU 时间片让给操作系统。接手柄和图形显示时
+%       设为 true 更友好。
+p.sim.enable_realtime_sync = false;
+p.sim.rt_sync_max_missed_ticks = 10;
+p.sim.rt_sync_yield_when_waiting = true;
 
 % 坐标系约定：
 % 地面系 E 使用 NED：
@@ -95,6 +115,7 @@ p.trim.DeltaQ_hover = 0.0;
 % 位置环：
 %   e_pos = r_ref - rE
 %   a_cmd^E = Kp_pos * e_pos - Kd_pos * vE
+%   a_cmd^E 会再经过 acc_limit 限幅，避免水平倾转命令过大。
 %
 % 姿态阻尼：
 %   用显示欧拉角 phi、theta 和角速度 p、q 做滚转/俯仰阻尼，
@@ -106,11 +127,18 @@ p.trim.DeltaQ_hover = 0.0;
 %
 % 角速度环：
 %   M_cmd 近似由 rate.kp .* rate_error 给出。
-p.ctrl.pos.kp = [0.60; 0.60; 1.80];
-p.ctrl.pos.kd = [0.95; 0.95; 1.60];
-p.ctrl.att.kp = [4.50; 4.50];
-p.ctrl.yaw.kp = 1.60;
-p.ctrl.rate.kp = [0.32; 0.35; 0.28];
+%
+% 当前这组是比初版更快的手柄/轨迹跟踪整定：
+%   - 水平位置环明显加硬；
+%   - 速度阻尼同步增加，减少来回晃；
+%   - 姿态/角速度阻尼增加，抑制倾转后的摆动。
+p.ctrl.pos.kp = [2.20; 2.20; 3.80];
+p.ctrl.pos.kd = [2.50; 2.50; 3.10];
+p.ctrl.acc_limit.xy = 3.0;
+p.ctrl.acc_limit.z = 2.5;
+p.ctrl.att.kp = [6.50; 6.50];
+p.ctrl.yaw.kp = 2.80;
+p.ctrl.rate.kp = [0.66; 0.70; 0.52];
 
 % Demo 参考指令：
 % 这些值会写入 Simulink 中的 Step 模块。
@@ -133,6 +161,52 @@ p.demo.y_ref = 0.6;
 p.demo.z_ref = -0.4;
 p.demo.psi_ref = deg2rad(20);
 
+% 手柄参考指令设置：
+%   enable：
+%       false 时使用 Step 参考指令；true 时使用 Joystick Input 生成 ref_cmd。
+%
+%   num_axes：
+%       Joystick Input 输出的 axes 向量长度。当前手柄标定得到 5 路 raw axes。
+%
+%   axis.forward/right/vertical/yaw：
+%       来自 test_shoubing.slx 的标定结果：
+%       右摇杆左右 = axis_4 -> 画面左右位置 x_ref
+%       右摇杆前后 = axis_5 -> 画面上下位置 y_ref
+%       左摇杆前后 = axis_2 -> 高度 z_ref
+%       左摇杆左右 = axis_1 -> 偏航 psi_ref
+%
+%   sign.*：
+%       方向修正。当前定义：
+%       右摇杆右推 -> x_ref 增大；
+%       右摇杆前推 -> y_ref 增大；
+%       左摇杆前推 -> z_ref 减小，即 NED 坐标下上升；
+%       左摇杆右推 -> psi_ref 增大。
+%
+%   max_*：
+%       把摇杆 [-1,1] 映射为参考指令变化率。
+%       JoystickReference 输出的是积分后的 [x_ref; y_ref; z_ref; psi_ref]。
+p.joystick.enable = false;
+p.joystick.id = 1;
+p.joystick.num_axes = 5;
+p.joystick.sample_time = p.sim.fixed_step;
+p.joystick.deadband = 0.08;
+p.joystick.axis.forward = 4;
+p.joystick.axis.right = 5;
+p.joystick.axis.vertical = 2;
+p.joystick.axis.yaw = 1;
+p.joystick.sign.forward = 1;
+p.joystick.sign.right = -1;
+p.joystick.sign.vertical = -1;
+p.joystick.sign.yaw = 1;
+p.joystick.max_xy_speed = 0.80;
+p.joystick.max_z_speed = 0.35;
+p.joystick.max_yaw_rate = deg2rad(35);
+p.joystick.ref0 = [0; 0; 0; 0];
+p.joystick.ref_limits.x = [-4.0; 4.0];
+p.joystick.ref_limits.y = [-4.0; 4.0];
+p.joystick.ref_limits.z = [-1.5; 0.5];
+p.joystick.ref_limits.psi = deg2rad([-180; 180]);
+
 % 显示和节拍设置：
 %   enable_realtime：是否启用实时显示器
 %   draw_dt：实时显示刷新间隔，单位 s
@@ -149,6 +223,7 @@ p.demo.psi_ref = deg2rad(20);
 %   是否仿真结束后自动打开轨迹图。
 p.viewer.enable_realtime = usejava('desktop');
 p.viewer.draw_dt = 0.03;
+p.viewer.history_seconds = 30.0;
 p.viewer.pacing_rate = 1.0;
 p.viewer.open_post_dashboard = false;
 p.viewer.open_post_replay = false;
