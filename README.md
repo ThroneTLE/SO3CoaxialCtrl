@@ -17,6 +17,7 @@ Files:
 - `coax_tiltrotor_plot_trajectory.m`: dedicated 3D/2D trajectory plotting window.
 - `build_coax_tiltrotor_simulink_model.m`: automatically creates `coax_tiltrotor_control_dynamics.slx`.
 - `run_coax_tiltrotor_demo.m`: builds the model, runs a demo simulation, and plots the results.
+- `run_coax_tiltrotor_realtime.m`: builds a lighter realtime model for joystick/manual-control style runs.
 
 Simulink diagram modules:
 
@@ -32,6 +33,7 @@ Simulink diagram modules:
 | `BodyRateScope` | `omegaB` | display only | Shows body rates `[p; q; r]`. |
 | `ref_log`, `u_cmd_log`, `x_rb_log` | reference, command, state | MATLAB workspace logs | Provide data for post-processing plots. |
 | `RealtimeViewer` | `x_rb`, `ref_cmd`, `u_cmd` | display only | Opens the realtime MATLAB graphics viewer when enabled. |
+| `Real-Time Synchronization` | none | none | Optional realtime-mode block that keeps simulation time aligned with wall-clock time for joystick input. |
 
 Quick start:
 
@@ -51,6 +53,27 @@ If you only want a verified non-GUI run:
 run_coax_tiltrotor_demo(false, 0.02)
 ```
 
+Realtime/manual-control style run:
+
+```matlab
+run_coax_tiltrotor_realtime
+```
+
+This builds `coax_tiltrotor_realtime_control.slx` with the Simulink Desktop Real-Time `Real-Time Synchronization` block enabled, workspace logging off, Simulink scopes off, and only the realtime viewer active. The default step is `0.01 s` (100 Hz dynamics) and the viewer refresh is `30 Hz`:
+
+```matlab
+run_coax_tiltrotor_realtime(0.01, 300, 30)
+```
+
+Joystick mapping in realtime mode:
+
+| Stick motion | Raw axis | Model command |
+|---|---:|---|
+| Left stick forward/back | `axis_2` | height reference `z_ref` |
+| Left stick left/right | `axis_1` | yaw reference `psi_ref` |
+| Right stick left/right | `axis_4` | screen-horizontal position reference `x_ref` |
+| Right stick forward/back | `axis_5` | screen-vertical position reference `y_ref` |
+
 Important modeling assumptions:
 
 - The point-mass model has been removed; the only plant is the SO(3) rigid-body model.
@@ -61,3 +84,10 @@ Important modeling assumptions:
 - Rotor thrust acts along `-n_B`, so hover balance is `T = m g`.
 - Euler angles shown in plots are display-only values reconstructed from `R_EB`.
 - Simulink cache outputs such as `slprj/` and `*.slxc` are generated files and are ignored by Git.
+
+Controller tuning notes:
+
+- The position loop is a PD loop, not a full PID loop.
+- Tuned gains live in `init_coax_tiltrotor_params.m` under `p.ctrl`.
+- Acceleration limits are `p.ctrl.acc_limit.xy` and `p.ctrl.acc_limit.z`.
+- The current tuning is selected to improve tracking without constantly saturating the 15 deg tilt limit.

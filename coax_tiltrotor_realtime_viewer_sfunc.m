@@ -51,21 +51,21 @@ block.SetPreCompInpPortInfoToDynamic;
 block.InputPort(1).Dimensions = 18;
 block.InputPort(1).DatatypeID = 0;
 block.InputPort(1).Complexity = 'Real';
-block.InputPort(1).DirectFeedthrough = false;
+block.InputPort(1).DirectFeedthrough = true;
 
 % Reference vector: [x_ref; y_ref; z_ref; psi_ref].
 % 中文：输入端口 2 对应参考向量 ref_cmd = [x_ref; y_ref; z_ref; psi_ref]。
 block.InputPort(2).Dimensions = 4;
 block.InputPort(2).DatatypeID = 0;
 block.InputPort(2).Complexity = 'Real';
-block.InputPort(2).DirectFeedthrough = false;
+block.InputPort(2).DirectFeedthrough = true;
 
 % Actuator command: [Omega_u; Omega_l; alpha; beta].
 % 中文：输入端口 3 对应执行器命令 u_cmd = [Omega_u; Omega_l; alpha; beta]。
 block.InputPort(3).Dimensions = 4;
 block.InputPort(3).DatatypeID = 0;
 block.InputPort(3).Complexity = 'Real';
-block.InputPort(3).DirectFeedthrough = false;
+block.InputPort(3).DirectFeedthrough = true;
 
 % Continuous sample time lets the viewer update during simulation steps.
 % 中文：连续采样时间表示显示模块随仿真步更新。
@@ -186,6 +186,11 @@ viewer.roll_hist = zeros(0, 1);
 viewer.pitch_hist = zeros(0, 1);
 viewer.yaw_hist = zeros(0, 1);
 viewer.cmd_hist = zeros(0, 4);
+if isfield(p, 'viewer') && isfield(p.viewer, 'history_seconds')
+    viewer.history_seconds = p.viewer.history_seconds;
+else
+    viewer.history_seconds = inf;
+end
 
 % Figure layout: 3D scene on the left, XY and altitude panels on the right.
 % 中文：左侧是三维轨迹，右侧上方是 XY 轨迹，右侧下方是高度和姿态。
@@ -304,6 +309,21 @@ viewer.pitch_hist(end + 1, 1) = rad2deg(eul(2));
 viewer.yaw_hist(end + 1, 1) = rad2deg(eul(3));
 viewer.cmd_hist(end + 1, :) = [cmd(1), cmd(2), rad2deg(cmd(3)), rad2deg(cmd(4))];
 
+% Limit stored history for long realtime/manual-control runs.
+% 中文：实时接手柄时可能连续运行很久，只保留最近 history_seconds 秒，
+% 避免轨迹数组越来越长导致绘图刷新逐渐变慢。
+if isfield(viewer, 'history_seconds') && isfinite(viewer.history_seconds) && viewer.history_seconds > 0
+    keep = viewer.t_hist >= t - viewer.history_seconds;
+    viewer.t_hist = viewer.t_hist(keep);
+    viewer.rb_hist = viewer.rb_hist(keep, :);
+    viewer.ref_hist = viewer.ref_hist(keep, :);
+    viewer.alt_hist = viewer.alt_hist(keep);
+    viewer.roll_hist = viewer.roll_hist(keep);
+    viewer.pitch_hist = viewer.pitch_hist(keep);
+    viewer.yaw_hist = viewer.yaw_hist(keep);
+    viewer.cmd_hist = viewer.cmd_hist(keep, :);
+end
+
 % Update 3D reference, vehicle trail, and current marker.
 % 中文：更新三维参考轨迹、实际轨迹和当前位置标记。
 set(viewer.ref3d, 'XData', viewer.ref_hist(:, 1), 'YData', viewer.ref_hist(:, 2), 'ZData', viewer.ref_hist(:, 3));
@@ -350,10 +370,12 @@ set(viewer.yawLine, 'XData', viewer.t_hist, 'YData', viewer.yaw_hist);
 title(viewer.ax3d, sprintf('SO(3) 3D flight view   t = %.2f s', t));
 viewer.status.String = sprintf([ ...
     'Pos = [%.3f, %.3f, %.3f] m\n' ...
+    'Ref = [%.3f, %.3f, %.3f, %.2f deg]\n' ...
     'Display attitude = [%.2f, %.2f, %.2f] deg\n' ...
     'Cmd Omega = [%.1f, %.1f] rad/s\n' ...
     'Cmd tilt = [%.2f, %.2f] deg'], ...
     x_rb(1), x_rb(2), -x_rb(3), ...
+    ref(1), ref(2), -ref(3), rad2deg(ref(4)), ...
     rad2deg(eul(1)), rad2deg(eul(2)), rad2deg(eul(3)), ...
     cmd(1), cmd(2), rad2deg(cmd(3)), rad2deg(cmd(4)));
 end

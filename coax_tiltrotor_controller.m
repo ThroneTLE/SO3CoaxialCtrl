@@ -38,8 +38,18 @@ eul = rotm_to_zyx(R_EB);
 % Outer loop: position error -> desired earth-frame acceleration.
 e_pos = ref(1:3) - rE;
 acc_cmd_E = p.ctrl.pos.kp .* e_pos - p.ctrl.pos.kd .* vE;
-acc_cmd_E(1:2) = clamp(acc_cmd_E(1:2), -3.0, 3.0);
-acc_cmd_E(3) = clamp(acc_cmd_E(3), -2.5, 2.5);
+acc_limit_xy = 3.0;
+acc_limit_z = 2.5;
+if isfield(p.ctrl, 'acc_limit')
+    if isfield(p.ctrl.acc_limit, 'xy')
+        acc_limit_xy = p.ctrl.acc_limit.xy;
+    end
+    if isfield(p.ctrl.acc_limit, 'z')
+        acc_limit_z = p.ctrl.acc_limit.z;
+    end
+end
+acc_cmd_E(1:2) = clamp(acc_cmd_E(1:2), -acc_limit_xy, acc_limit_xy);
+acc_cmd_E(3) = clamp(acc_cmd_E(3), -acc_limit_z, acc_limit_z);
 
 % Desired thrust vector in earth frame. NED gravity is +g*e3, so the thrust
 % needed for acceleration a_cmd is m*(a_cmd - g*e3).
