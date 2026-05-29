@@ -28,15 +28,17 @@ data.vel = zeros(n, 3);
 %   euler: roll/pitch/yaw display only
 %   vel  : earth-frame velocity R_EB*vB for speed plots
 for k = 1:n
-    R = so3_project(reshape(data.rb(k, 7:15), 3, 3));
+    R = coax_tiltrotor_so3_project(reshape(data.rb(k, 7:15), 3, 3));
     data.R_EB(:, :, k) = R;
-    data.euler(k, :) = rotm_to_zyx(R).';
+    data.euler(k, :) = coax_tiltrotor_rotm_to_zyx(R).';
     data.vel(k, :) = (R * data.vel_B(k, :).').';
 end
 
-% Common aliases used by plot/dashboard/viewer code.
+% Common aliases used by plot/dashboard/viewer code. The first two command
+% channels are physical quantities, not rotor speeds.
 data.rates = data.rb(:, 16:18);
-data.Omega = data.cmd(:, 1:2);
+data.T_total_N = data.cmd(:, 1);
+data.M_yaw_Nm = data.cmd(:, 2);
 data.tilt = data.cmd(:, 3:4);
 
 % Convert NED z-down to altitude-up for graphics.
@@ -57,23 +59,4 @@ end
 if size(values, 2) ~= width && size(values, 1) == width
     values = values.';
 end
-end
-
-function eul = rotm_to_zyx(R)
-%ROTM_TO_ZYX Display-only roll, pitch, yaw from R_EB.
-theta = -asin(clamp(R(3, 1), -1, 1));
-phi = atan2(R(3, 2), R(3, 3));
-psi = atan2(R(2, 1), R(1, 1));
-eul = [phi; theta; psi];
-end
-
-function R = so3_project(R)
-%SO3_PROJECT One Newton step that pulls R back toward R'R = I.
-I3 = eye(3);
-R = 0.5 * R * (3 * I3 - R.' * R);
-end
-
-function y = clamp(x, lo, hi)
-%CLAMP Saturate scalar/vector x elementwise into [lo, hi].
-y = min(max(x, lo), hi);
 end

@@ -15,7 +15,7 @@ function coax_tiltrotor_realtime_viewer_sfunc(block)
 %   输入 2：参考指令 ref_cmd，4x1
 %       ref_cmd = [x_ref; y_ref; z_ref; psi_ref]
 %   输入 3：执行器命令 u_cmd，4x1
-%       u_cmd = [Omega_u; Omega_l; alpha; beta]
+%       u_cmd = [T_total_N; M_yaw_Nm; alpha_rad; beta_rad]
 %   输出：
 %       无输出。该模块是显示 Sink。
 %
@@ -60,8 +60,8 @@ block.InputPort(2).DatatypeID = 0;
 block.InputPort(2).Complexity = 'Real';
 block.InputPort(2).DirectFeedthrough = true;
 
-% Actuator command: [Omega_u; Omega_l; alpha; beta].
-% 中文：输入端口 3 对应执行器命令 u_cmd = [Omega_u; Omega_l; alpha; beta]。
+% Physical actuator command: [T_total_N; M_yaw_Nm; alpha_rad; beta_rad].
+% 中文：输入端口 3 对应物理量命令 u_cmd = [T_total_N; M_yaw_Nm; alpha_rad; beta_rad]。
 block.InputPort(3).Dimensions = 4;
 block.InputPort(3).DatatypeID = 0;
 block.InputPort(3).Complexity = 'Real';
@@ -291,8 +291,8 @@ end
 function viewer = update_viewer(viewer, t, x_rb, ref, cmd)
 %UPDATE_VIEWER Append one sample to histories and refresh every plot handle.
 % 中文：每次刷新时，把当前状态追加进历史数组，然后更新所有曲线。
-R_EB = so3_project(reshape(x_rb(7:15), 3, 3));
-eul = rotm_to_zyx(R_EB);
+R_EB = coax_tiltrotor_so3_project(reshape(x_rb(7:15), 3, 3));
+eul = coax_tiltrotor_rotm_to_zyx(R_EB);
 % Convert NED z-down to altitude-up graphics coordinates.
 % 中文公式：pos_display = [x_E, y_E, -z_E]。
 pos_rb = [x_rb(1), x_rb(2), -x_rb(3)];
@@ -372,7 +372,7 @@ viewer.status.String = sprintf([ ...
     'Pos = [%.3f, %.3f, %.3f] m\n' ...
     'Ref = [%.3f, %.3f, %.3f, %.2f deg]\n' ...
     'Display attitude = [%.2f, %.2f, %.2f] deg\n' ...
-    'Cmd Omega = [%.1f, %.1f] rad/s\n' ...
+    'Cmd force = %.3f N, yaw moment = %.4f N*m\n' ...
     'Cmd tilt = [%.2f, %.2f] deg'], ...
     x_rb(1), x_rb(2), -x_rb(3), ...
     ref(1), ref(2), -ref(3), rad2deg(ref(4)), ...
@@ -430,32 +430,4 @@ function R = ned_pose_to_display_rotm(R_EB)
 R_display_from_ned = [1 0 0; 0 1 0; 0 0 -1];
 R_local_to_body = [1 0 0; 0 1 0; 0 0 -1];
 R = R_display_from_ned * R_EB * R_local_to_body;
-end
-
-function eul = rotm_to_zyx(R)
-%ROTM_TO_ZYX Display-only roll, pitch, yaw from R_EB.
-% 中文公式：
-%   theta = -asin(R(3,1))
-%   phi   = atan2(R(3,2), R(3,3))
-%   psi   = atan2(R(2,1), R(1,1))
-% 注意：这里的欧拉角只用于显示，不是动力学状态。
-theta = -asin(clamp(R(3, 1), -1, 1));
-phi = atan2(R(3, 2), R(3, 3));
-psi = atan2(R(2, 1), R(1, 1));
-eul = [phi; theta; psi];
-end
-
-function R = so3_project(R)
-%SO3_PROJECT One Newton step that pulls R back toward R'R = I.
-% 中文公式：
-%   R <- 0.5 * R * (3I - R'R)
-% 作用：修正显示中使用的旋转矩阵，避免数值误差累积。
-I3 = eye(3);
-R = 0.5 * R * (3 * I3 - R.' * R);
-end
-
-function y = clamp(x, lo, hi)
-%CLAMP Saturate scalar/vector x elementwise into [lo, hi].
-% 中文：限幅函数，用于 asin 输入等显示计算的保护。
-y = min(max(x, lo), hi);
 end

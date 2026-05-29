@@ -1,31 +1,81 @@
 # Coaxial Dual-Rotor SO(3) Simulink Template
 
-This project builds a Simulink template for a coaxial dual-rotor vectored tilt aircraft using a rotation matrix state `R_EB` instead of Euler-angle attitude states.
+This project is organized for Simulink-first reading. Open the model files in
+the root folder first; the MATLAB source behind the blocks is grouped under
+`src/`.
 
-Files:
+## Main Simulink Files
 
-- `init_coax_tiltrotor_params.m`: physical parameters, hover trim, demo references, SO(3) initial state, and controller gains.
-- `coax_tiltrotor_rigidbody_rhs.m`: SO(3) nonlinear rigid-body dynamics with state `[r_E; v_B; vec(R_EB); omega_B]`.
-- `coax_tiltrotor_controller.m`: hover controller that outputs `[Omega_u; Omega_l; alpha; beta]`.
-- `coax_tiltrotor_controller_sfunc.m`: controller wrapper block for Simulink.
-- `coax_tiltrotor_rigidbody_sfunc.m`: SO(3) rigid-body plant wrapper block for Simulink.
-- `coax_tiltrotor_linear_model.m`: hover small-signal model and control-allocation matrix.
-- `coax_tiltrotor_extract_logs.m`: converts Simulink logging outputs to a compact MATLAB struct.
-- `coax_tiltrotor_dashboard.m`: 2D mission page built with MATLAB UI components.
-- `coax_tiltrotor_animate_rocket3d.m`: license-free 3D rocket-style animation based on MATLAB graphics.
-- `coax_tiltrotor_realtime_viewer_sfunc.m`: realtime viewer block that updates during simulation.
-- `coax_tiltrotor_plot_trajectory.m`: dedicated 3D/2D trajectory plotting window.
-- `build_coax_tiltrotor_simulink_model.m`: automatically creates `coax_tiltrotor_control_dynamics.slx`.
-- `run_coax_tiltrotor_demo.m`: builds the model, runs a demo simulation, and plots the results.
-- `run_coax_tiltrotor_realtime.m`: builds a lighter realtime model for joystick/manual-control style runs.
+- `coax_tiltrotor_control_dynamics.slx`: demo model with logging and scopes.
+- `coax_tiltrotor_realtime_control.slx`: realtime/manual-control model.
+- `init_coax_tiltrotor_params.m`: physical parameters, controller gains,
+  joystick mapping, initial state, and viewer settings.
+- `run_coax_tiltrotor_demo.m`: rebuilds and runs the demo model.
+- `run_coax_tiltrotor_realtime.m`: rebuilds and starts the realtime model.
+- `startup_coax_tiltrotor_project.m`: adds `src/` folders to the MATLAB path.
 
-Simulink diagram modules:
+If you open an `.slx` directly from the file browser, run this first:
+
+```matlab
+startup_coax_tiltrotor_project
+```
+
+The run scripts call it automatically.
+
+## Source Folders
+
+- `src/control/`: modular physical-command controller and S-Function wrapper.
+- `src/dynamics/`: SO(3) rigid-body equations and plant S-Function.
+- `src/airframe/`: measured mass, inertia, center-of-gravity, and lever arm.
+- `src/actuation/`: motor thrust table, servo geometry, and actuator helpers.
+- `src/common/`: SO(3), angle wrapping, and saturation helpers.
+- `src/simulink/`: programmatic model builder and Simulink adapter blocks.
+- `src/visualization/`: log extraction, summary plots, dashboards, and viewers.
+- `reference/`: calibration/reference models that are not main entry points.
+- `tools/codegen/`: optional MATLAB Coder experiment for the controller.
+
+Generated/cache outputs such as `slprj/`, `*.slxc`, root `codegen/`, and
+`tools/codegen/generated/` are ignored by Git.
+
+## Quick Start
+
+Run the normal demo:
+
+```matlab
+run_coax_tiltrotor_demo
+```
+
+Run with a coarser fixed step of `0.02 s` and realtime pacing:
+
+```matlab
+run_coax_tiltrotor_demo(true, 0.02)
+```
+
+Run a non-GUI smoke test:
+
+```matlab
+run_coax_tiltrotor_demo(false, 0.02)
+```
+
+Run realtime/manual-control mode:
+
+```matlab
+run_coax_tiltrotor_realtime
+```
+
+or:
+
+```matlab
+run_coax_tiltrotor_realtime(0.01, 300, 30)
+```
+
+## Simulink Diagram Modules
 
 | Module | Inputs | Outputs | Role |
 |---|---|---|---|
 | Reference steps | time | `x_ref`, `y_ref`, `z_ref`, `psi_ref` | Creates the demo command sequence. |
 | `ref_mux` | four scalar references | `ref_cmd = [x_ref; y_ref; z_ref; psi_ref]` | Packs references for controller, logger, and viewer. |
-| `Controller` | SO(3) state `x_rb`, reference `ref_cmd` | `u_cmd = [Omega_u; Omega_l; alpha; beta]` | Computes rotor speeds and series-tilt commands. |
+| `Controller` | SO(3) state `x_rb`, reference `ref_cmd` | `u_cmd = [T_total_N; M_yaw_Nm; alpha; beta]` | Computes physical thrust, yaw moment, and series-tilt commands. |
 | `CmdMemory` | current `u_cmd` | previous-step `u_cmd` | Breaks the controller/plant algebraic loop and initializes hover command. |
 | `SO3RigidBodyPlant` | actuator command `u_cmd` | state `x_rb` | Integrates the SO(3) rigid-body equations. |
 | `RigidBodyDemux` | `x_rb` | `rE`, `vB`, `R_EB`, `omegaB` | Splits the state for scopes and diagnostics. |
@@ -33,48 +83,23 @@ Simulink diagram modules:
 | `BodyRateScope` | `omegaB` | display only | Shows body rates `[p; q; r]`. |
 | `ref_log`, `u_cmd_log`, `x_rb_log` | reference, command, state | MATLAB workspace logs | Provide data for post-processing plots. |
 | `RealtimeViewer` | `x_rb`, `ref_cmd`, `u_cmd` | display only | Opens the realtime MATLAB graphics viewer when enabled. |
+| `PoseFor6DoFAnimation` | `x_rb` | `position`, `euler` | Converts the SO(3) state to native animation inputs. |
+| `Aerospace6DoFAnimation` | `position`, `euler` | display only | Native Aerospace Blockset realtime 6DoF animation. |
 | `Real-Time Synchronization` | none | none | Optional realtime-mode block that keeps simulation time aligned with wall-clock time for joystick input. |
 
-Quick start:
-
-```matlab
-run_coax_tiltrotor_demo
-```
-
-To run with a coarser fixed step of `0.02 s` and realtime pacing:
-
-```matlab
-run_coax_tiltrotor_demo(true, 0.02)
-```
-
-If you only want a verified non-GUI run:
-
-```matlab
-run_coax_tiltrotor_demo(false, 0.02)
-```
-
-Realtime/manual-control style run:
-
-```matlab
-run_coax_tiltrotor_realtime
-```
-
-This builds `coax_tiltrotor_realtime_control.slx` with the Simulink Desktop Real-Time `Real-Time Synchronization` block enabled, workspace logging off, Simulink scopes off, and only the realtime viewer active. The default step is `0.01 s` (100 Hz dynamics) and the viewer refresh is `30 Hz`:
-
-```matlab
-run_coax_tiltrotor_realtime(0.01, 300, 30)
-```
-
-Joystick mapping in realtime mode:
+## Joystick Mapping
 
 | Stick motion | Raw axis | Model command |
 |---|---:|---|
 | Left stick forward/back | `axis_2` | height reference `z_ref` |
 | Left stick left/right | `axis_1` | yaw reference `psi_ref` |
-| Right stick left/right | `axis_4` | screen-horizontal position reference `x_ref` |
-| Right stick forward/back | `axis_5` | screen-vertical position reference `y_ref` |
+| Right stick forward/back | `axis_4` | forward position reference `x_ref` |
+| Right stick left/right | `axis_5` | right position reference `y_ref` |
 
-Important modeling assumptions:
+The calibration model used to derive this mapping is kept at
+`reference/test_shoubing_calibration.slx`.
+
+## Modeling Assumptions
 
 - The point-mass model has been removed; the only plant is the SO(3) rigid-body model.
 - The model uses NED/FRD convention: `Z_E` and `z_B` are positive downward.
@@ -82,12 +107,14 @@ Important modeling assumptions:
 - Translational velocity state is body-frame velocity `v_B`.
 - Series tilt order is `R_tilt = R_y(alpha) R_x(beta)`.
 - Rotor thrust acts along `-n_B`, so hover balance is `T = m g`.
+- The controller/plant command interface is physical: total thrust in newtons,
+  yaw moment in N*m, and alpha/beta tilt angles in radians.
 - Euler angles shown in plots are display-only values reconstructed from `R_EB`.
-- Simulink cache outputs such as `slprj/` and `*.slxc` are generated files and are ignored by Git.
 
-Controller tuning notes:
+## Controller Tuning Notes
 
 - The position loop is a PD loop, not a full PID loop.
 - Tuned gains live in `init_coax_tiltrotor_params.m` under `p.ctrl`.
 - Acceleration limits are `p.ctrl.acc_limit.xy` and `p.ctrl.acc_limit.z`.
-- The current tuning is selected to improve tracking without constantly saturating the 15 deg tilt limit.
+- V1 adaptive control estimates conservative scale and bias terms only; it does
+  not estimate the full inertia matrix online.

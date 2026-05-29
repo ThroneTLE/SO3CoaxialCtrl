@@ -9,11 +9,12 @@ function coax_tiltrotor_rigidbody_sfunc(block)
 %
 % 端口和状态一一对应：
 %   输入：
-%       u_cmd = [Omega_u; Omega_l; alpha; beta]
+%       u_cmd = [T_total_N; M_yaw_Nm; alpha_rad; beta_rad]
 %   连续状态：
-%       x = [rE(3); vB(3); vec(R_EB)(9); omegaB(3)]
+%       x = [x_rb(18); x_act(2)]
+%       x_act = [T_actual_N; M_yaw_actual_N]
 %   输出：
-%       x_rb = x，经 SO(3) 正交化修正后的状态
+%       x_rb = 前 18 维刚体状态，经 SO(3) 正交化修正后输出
 %
 % SO(3) 刚体动力学公式对应关系：
 %   位置运动学：
@@ -27,10 +28,10 @@ function coax_tiltrotor_rigidbody_sfunc(block)
 %
 % 力和力矩公式：
 %   nB = Ry(alpha) * Rx(beta) * [0;0;1]
-%   T = kT * (Omega_u^2 + Omega_l^2)
-%   DeltaQ = kQ * (Omega_l^2 - Omega_u^2)
-%   F_B = -T * nB + R_EB' * [0;0;m*g]
-%   M_B = r_h^B x (-T*nB) + DeltaQ * nB
+%   tau * dT_actual/dt = T_cmd - T_actual
+%   tau * dM_yaw_actual/dt = M_yaw_cmd - M_yaw_actual
+%   F_B = -T_actual_N * nB + R_EB' * [0;0;m*g]
+%   M_B = r_h^B x (-T_actual_N*nB) + M_yaw_actual_N * nB
 %
 % SO(3) 约束修正：
 %   R_EB <- 0.5 * R_EB * (3I - R_EB' * R_EB)
@@ -49,7 +50,7 @@ block.SetPreCompInpPortInfoToDynamic;
 block.SetPreCompOutPortInfoToDynamic;
 
 % 输入端口：四个执行器命令。
-% u_cmd = [Omega_u; Omega_l; alpha; beta]
+% u_cmd = [T_total_N; M_yaw_Nm; alpha_rad; beta_rad]
 block.InputPort(1).Dimensions = 4;
 block.InputPort(1).DatatypeID = 0;
 block.InputPort(1).Complexity = 'Real';
@@ -61,9 +62,9 @@ block.OutputPort(1).Dimensions = 18;
 block.OutputPort(1).DatatypeID = 0;
 block.OutputPort(1).Complexity = 'Real';
 
-% 连续状态数量为 18：
-% rE 3 维，vB 3 维，R_EB 9 维，omegaB 3 维。
-block.NumContStates = 18;
+% 连续状态数量为 20：
+% 前 18 维是刚体状态，最后 2 维是电机 Hammerstein 一阶滞后状态。
+block.NumContStates = 20;
 block.SampleTimes = [0 0];
 block.SimStateCompliance = 'DefaultSimState';
 
@@ -82,9 +83,14 @@ function InitializeConditions(block)
 %   vB(0) = [0;0;0]
 %   R_EB(0) = I
 %   omegaB(0) = [0;0;0]
-% 这些数值在 init_coax_tiltrotor_params.m 的 p.ic_rigidbody 中定义。
+% 刚体初值在 p.ic_rigidbody 中；执行器初值设为 hover，避免仿真起点
+% 因为电机滞后从 0N 开始而产生不必要的下坠瞬态。
 p = evalin('base', 'p');
-block.ContStates.Data = p.ic_rigidbody;
+block.ContStates.Data = [
+    p.ic_rigidbody;
+    p.trim.T_hover;
+    p.trim.M_yaw_hover
+];
 end
 
 function Outputs(block)
@@ -92,7 +98,9 @@ function Outputs(block)
 %   y = x
 % 但输出前对 R_EB 做一次 SO(3) 正交化修正，避免数值积分误差导致
 % R_EB' * R_EB 偏离单位阵。
-block.OutputPort(1).Data = project_state(block.ContStates.Data);
+x = block.ContStates.Data;
+x(1:18) = project_state(x(1:18));
+block.OutputPort(1).Data = x(1:18);
 end
 
 function Derivatives(block)
@@ -101,10 +109,17 @@ function Derivatives(block)
 %   R_EB_dot   = R_EB * [omegaB]_x
 %   vB_dot      = F_B/m - omegaB x vB
 %   omegaB_dot = I^(-1) * (M_B - omegaB x I*omegaB)
+%   x_act_dot  = (cmd_limited - x_act) / tau_motor
 % 这里不直接展开公式，而是调用 coax_tiltrotor_rigidbody_rhs.m。
-x = project_state(block.ContStates.Data);
-u = block.InputPort(1).Data;
-block.Derivatives.Data = coax_tiltrotor_rigidbody_rhs([x; u]);
+x = block.ContStates.Data;
+x_rb = project_state(x(1:18));
+x_act = x(19:20);
+u_cmd = block.InputPort(1).Data;
+
+dx_rb = coax_tiltrotor_rigidbody_rhs([x_rb; x_act; u_cmd]);
+[dx_act, ~] = coax_tiltrotor_actuator_lag_rhs(x_act, u_cmd);
+
+block.Derivatives.Data = [dx_rb; dx_act];
 end
 
 function x = project_state(x)
@@ -113,14 +128,6 @@ function x = project_state(x)
 %   x(7:15) = vec(R_EB)
 % 其他状态 rE、vB、omegaB 不修改。
 R = reshape(x(7:15), 3, 3);
-R = so3_project(R);
+R = coax_tiltrotor_so3_project(R);
 x(7:15) = reshape(R, 9, 1);
-end
-
-function R = so3_project(R)
-% SO(3) 正交化公式：
-%   R <- 0.5 * R * (3I - R'R)
-% 作用：把数值积分后的 R 拉回到 R'R = I 附近。
-I3 = eye(3);
-R = 0.5 * R * (3 * I3 - R.' * R);
 end

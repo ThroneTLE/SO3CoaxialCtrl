@@ -11,8 +11,8 @@ function coax_tiltrotor_controller_sfunc(block)
 %       x_rb = [rE(3); vB(3); vec(R_EB)(9); omegaB(3)]
 %   输入 2：参考指令 ref_cmd，4x1
 %       ref_cmd = [x_ref; y_ref; z_ref; psi_ref]
-%   输出  ：执行器命令 u_cmd，4x1
-%       u_cmd = [Omega_u; Omega_l; alpha; beta]
+%   输出  ：物理量命令 u_cmd，4x1
+%       u_cmd = [T_total_N; M_yaw_Nm; alpha_rad; beta_rad]
 %
 % 控制公式对应关系：
 %   位置误差：
@@ -28,9 +28,9 @@ function coax_tiltrotor_controller_sfunc(block)
 %   串联舵机逆解：
 %       beta  = asin(-n_y)
 %       alpha = atan2(n_x, n_z)
-%   上下桨转速分配：
-%       Omega_u = sqrt(0.5 * (T/kT - DeltaQ/kQ))
-%       Omega_l = sqrt(0.5 * (T/kT + DeltaQ/kQ))
+%   物理量接口：
+%       T_total_N 给动力学模型使用，也可由电机表换算为油门百分比。
+%       M_yaw_Nm 先做弱阻尼/弱保持；无磁罗盘或视觉时不承诺长期 yaw hold。
 %
 % 注意：
 %   这个 S-Function 不直接写公式代码，只负责端口包装；
@@ -42,7 +42,7 @@ end
 function setup(block)
 % 声明端口数量：
 % 两个输入端口：状态 x_rb、参考 ref_cmd。
-% 一个输出端口：执行器命令 u_cmd。
+% 一个输出端口：物理量命令 u_cmd。
 block.NumInputPorts = 2;
 block.NumOutputPorts = 1;
 
@@ -64,8 +64,8 @@ block.InputPort(2).DatatypeID = 0;
 block.InputPort(2).Complexity = 'Real';
 block.InputPort(2).DirectFeedthrough = true;
 
-% 输出端口：送入动力学模型的四个执行器命令。
-% u_cmd = [Omega_u; Omega_l; alpha; beta]
+% 输出端口：送入动力学模型的四个物理量命令。
+% u_cmd = [T_total_N; M_yaw_Nm; alpha_rad; beta_rad]
 block.OutputPort(1).Dimensions = 4;
 block.OutputPort(1).DatatypeID = 0;
 block.OutputPort(1).Complexity = 'Real';
