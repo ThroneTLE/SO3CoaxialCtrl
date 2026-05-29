@@ -1,4 +1,6 @@
-slprj/
+/slprj/
+/codegen/
+tools/codegen/generated/
 *.slxc
 *.asv
 *.autosave

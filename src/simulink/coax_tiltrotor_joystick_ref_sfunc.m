@@ -8,13 +8,18 @@ function coax_tiltrotor_joystick_ref_sfunc(block)
 %   ref_cmd = [x_ref; y_ref; z_ref; psi_ref]
 %
 % 当前手柄映射：
-%   右摇杆左右 axis_4 -> x_ref 变化率
-%   右摇杆前后 axis_5 -> y_ref 变化率
+%   右摇杆前后 axis_4 -> x_ref 变化率
+%   右摇杆左右 axis_5 -> y_ref 变化率
 %   左摇杆前后 axis_2 -> z_ref 变化率
 %   左摇杆左右 axis_1 -> psi_ref 变化率
 %
 % NED 坐标中 z_E 向下，所以 z_ref 变小表示飞行器上升。
 
+% Current cleaned mapping:
+%   right stick forward/back axis_4 -> x_ref rate
+%   right stick left/right    axis_5 -> y_ref rate
+%   left stick forward/back  axis_2 -> z_ref rate
+%   left stick left/right    axis_1 -> psi_ref rate
 setup(block);
 end
 

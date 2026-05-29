@@ -14,6 +14,8 @@ function mdl = run_coax_tiltrotor_realtime(fixed_step, duration, viewer_fps)
 %   duration：仿真总时长，单位 s。默认 300 s。
 %   viewer_fps：实时 Viewer 刷新率，单位 Hz。默认 30 Hz。
 
+startup_coax_tiltrotor_project();
+
 if nargin < 1 || isempty(fixed_step)
     fixed_step = 0.01;
 end
@@ -56,6 +58,8 @@ p.viewer.enable_realtime = usejava('desktop');
 p.viewer.draw_dt = 1.0 / viewer_fps;
 p.viewer.history_seconds = 20.0;
 p.viewer.pacing_rate = 1.0;
+p.viewer.enable_6dof_animation = usejava('desktop');
+p.viewer.enable_matlab_realtime_viewer = false;
 p.viewer.open_post_dashboard = false;
 p.viewer.open_post_replay = false;
 p.viewer.open_post_trajectory = false;

@@ -13,11 +13,18 @@ else
 end
 
 mdl = p.model_name;
-mdl_file = fullfile(pwd, [mdl, '.slx']);
+project_root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+mdl_file = fullfile(project_root, [mdl, '.slx']);
 enable_logging = ~isfield(p.sim, 'enable_logging') || p.sim.enable_logging;
 enable_scopes = ~isfield(p.sim, 'enable_scopes') || p.sim.enable_scopes;
 enable_realtime_sync = isfield(p.sim, 'enable_realtime_sync') && p.sim.enable_realtime_sync;
 enable_joystick = isfield(p, 'joystick') && isfield(p.joystick, 'enable') && p.joystick.enable;
+enable_matlab_realtime_viewer = isfield(p, 'viewer') ...
+    && isfield(p.viewer, 'enable_matlab_realtime_viewer') ...
+    && p.viewer.enable_matlab_realtime_viewer;
+enable_6dof_animation = isfield(p, 'viewer') ...
+    && isfield(p.viewer, 'enable_6dof_animation') ...
+    && p.viewer.enable_6dof_animation;
 
 % Rebuild from scratch so stale blocks/lines do not survive edits.
 if bdIsLoaded(mdl)
@@ -89,15 +96,36 @@ add_block('simulink/User-Defined Functions/Level-2 MATLAB S-Function', [mdl, '/S
     'FunctionName', 'coax_tiltrotor_rigidbody_sfunc', ...
     'Position', plant_position);
 
-% Realtime viewer is a sink only; it does not feed back into the plant.
-add_block('simulink/User-Defined Functions/Level-2 MATLAB S-Function', [mdl, '/RealtimeViewer'], ...
-    'FunctionName', 'coax_tiltrotor_realtime_viewer_sfunc', ...
-    'Position', [745, 300, 925, 360]);
+if enable_matlab_realtime_viewer
+    % Realtime viewer is a sink only; it does not feed back into the plant.
+    add_block('simulink/User-Defined Functions/Level-2 MATLAB S-Function', [mdl, '/RealtimeViewer'], ...
+        'FunctionName', 'coax_tiltrotor_realtime_viewer_sfunc', ...
+        'Position', [745, 300, 925, 360]);
+end
+
+if enable_6dof_animation
+    % Aerospace Blockset 6DoF Animation consumes NED position and ZYX Euler angles.
+    animation_dt = max(p.sim.fixed_step, ceil(p.viewer.draw_dt / p.sim.fixed_step) * p.sim.fixed_step);
+    load_system('E:/Program Files/matlab/toolbox/aeroblks/aeroblks/aerolibanim.slx');
+    add_block('simulink/User-Defined Functions/Level-2 MATLAB S-Function', [mdl, '/PoseFor6DoFAnimation'], ...
+        'FunctionName', 'coax_tiltrotor_6dof_pose_sfunc', ...
+        'Position', [735, 305, 895, 365]);
+    add_block('aerolibanim/6DoF Animation', [mdl, '/Aerospace6DoFAnimation'], ...
+        'u1', mat2str(p.viewer.animation_axes), ...
+        'u2', num2str(animation_dt, '%.15g'), ...
+        'u3', num2str(p.viewer.animation_craft_size, '%.15g'), ...
+        'u4', '[0 0 0]', ...
+        'u5', 'Fixed position', ...
+        'u6', mat2str(p.viewer.animation_camera_pos), ...
+        'u7', num2str(p.viewer.animation_view_angle, '%.15g'), ...
+        'u8', 'on', ...
+        'Position', [970, 300, 1135, 365]);
+end
 
 % Command memory breaks the controller/plant algebraic loop and initializes
 % the plant input at hover command.
 add_block('simulink/Discrete/Memory', [mdl, '/CmdMemory'], ...
-    'X0', '[p.trim.Omega_hover; p.trim.Omega_hover; 0; 0]', ...
+    'X0', '[p.trim.T_hover; p.trim.M_yaw_hover; 0; 0]', ...
     'Position', memory_position);
 
 if enable_realtime_sync
@@ -179,10 +207,18 @@ if enable_scopes
     add_line(mdl, 'RigidBodyDemux/4', 'BodyRateScope/1', 'autorouting', 'on');
 end
 
-% Realtime viewer inputs are [state, reference, command].
-add_line(mdl, 'SO3RigidBodyPlant/1', 'RealtimeViewer/1', 'autorouting', 'on');
-add_line(mdl, ref_source, 'RealtimeViewer/2', 'autorouting', 'on');
-add_line(mdl, 'CmdMemory/1', 'RealtimeViewer/3', 'autorouting', 'on');
+if enable_matlab_realtime_viewer
+    % Realtime viewer inputs are [state, reference, command].
+    add_line(mdl, 'SO3RigidBodyPlant/1', 'RealtimeViewer/1', 'autorouting', 'on');
+    add_line(mdl, ref_source, 'RealtimeViewer/2', 'autorouting', 'on');
+    add_line(mdl, 'CmdMemory/1', 'RealtimeViewer/3', 'autorouting', 'on');
+end
+
+if enable_6dof_animation
+    add_line(mdl, 'SO3RigidBodyPlant/1', 'PoseFor6DoFAnimation/1', 'autorouting', 'on');
+    add_line(mdl, 'PoseFor6DoFAnimation/1', 'Aerospace6DoFAnimation/1', 'autorouting', 'on');
+    add_line(mdl, 'PoseFor6DoFAnimation/2', 'Aerospace6DoFAnimation/2', 'autorouting', 'on');
+end
 
 % Store module descriptions in the block metadata. These show in Simulink's
 % block properties and document the diagram even if annotations are hidden.
@@ -196,7 +232,7 @@ else
         'Combines four Step references into [x_ref; y_ref; z_ref; psi_ref].');
 end
 set_param([mdl, '/Controller'], 'Description', ...
-    'SO(3) controller. Inputs: state and reference. Output: [Omega_u; Omega_l; alpha; beta].');
+    'SO(3) controller. Inputs: state and reference. Output: [T_total_N; M_yaw_Nm; alpha; beta].');
 set_param([mdl, '/CmdMemory'], 'Description', ...
     'One-step command memory. Breaks the controller/plant algebraic loop and starts from hover command.');
 set_param([mdl, '/SO3RigidBodyPlant'], 'Description', ...
@@ -211,14 +247,22 @@ if enable_scopes
 end
 if enable_logging
     set_param([mdl, '/u_cmd_log'], 'Description', ...
-        'Logs actuator command history as u_cmd.');
+        'Logs physical command history as u_cmd = [T_total_N; M_yaw_Nm; alpha; beta].');
     set_param([mdl, '/x_rb_log'], 'Description', ...
         'Logs SO(3) rigid-body state history as x_rb.');
     set_param([mdl, '/ref_log'], 'Description', ...
         'Logs reference command history as ref_cmd.');
 end
-set_param([mdl, '/RealtimeViewer'], 'Description', ...
-    'Realtime visualization sink. It reads state, reference, and command without affecting dynamics.');
+if enable_matlab_realtime_viewer
+    set_param([mdl, '/RealtimeViewer'], 'Description', ...
+        'MATLAB-graphics realtime visualization sink. It reads state, reference, and command without affecting dynamics.');
+end
+if enable_6dof_animation
+    set_param([mdl, '/PoseFor6DoFAnimation'], 'Description', ...
+        'Converts SO(3) state to NED position and ZYX Euler angles for Aerospace6DoFAnimation.');
+    set_param([mdl, '/Aerospace6DoFAnimation'], 'Description', ...
+        'Aerospace Blockset 6DoF Animation block. Display-only sink for realtime attitude/position animation.');
+end
 if enable_realtime_sync
     set_param([mdl, '/Real-Time Synchronization'], 'Description', ...
         'Paces simulation time against wall-clock time for joystick/manual-control runs.');
@@ -226,16 +270,21 @@ end
 
 % Visible diagram notes for the modules in the screenshot.
 if enable_joystick
-    add_note(mdl, 'Joystick reference: left stick axis_2 -> height, left stick axis_1 -> yaw, right stick axis_4 -> x/screen-right, right stick axis_5 -> y/screen-up.', [20, 250, 390, 315]);
+    add_note(mdl, 'Joystick reference: left stick axis_2 -> height, left stick axis_1 -> yaw, right stick axis_4 -> x/forward, right stick axis_5 -> y/right.', [20, 250, 390, 315]);
 else
-    add_note(mdl, 'Reference module: four Step blocks generate x/y/z/yaw commands and ref_mux packs them into a 4-vector.', [20, 310, 245, 370]);
+add_note(mdl, 'Reference module: four Step blocks generate x/y/z/yaw commands and ref_mux packs them into a 4-vector.', [20, 310, 245, 370]);
 end
-add_note(mdl, 'Controller module: computes [Omega_u; Omega_l; alpha; beta] from SO(3) state feedback and reference tracking errors.', [250, 45, 515, 105]);
+add_note(mdl, 'Controller module: computes physical command [T_total_N; M_yaw_Nm; alpha; beta] from SO(3) state feedback and references.', [250, 45, 515, 105]);
 add_note(mdl, 'CmdMemory: holds the previous actuator command, initializes hover, and removes the algebraic loop.', [360, 180, 555, 235]);
 add_note(mdl, 'SO3RigidBodyPlant: integrates rE, vB, R_EB, and omegaB using SO(3) rigid-body equations.', [440, 210, 710, 270]);
 add_note(mdl, 'RigidBodyDemux: splits the 18-state vector into rE, vB, R_EB, and omegaB for scopes and logs.', [655, 55, 910, 100]);
 add_note(mdl, 'Logging module: To Workspace blocks save ref_cmd, u_cmd, and x_rb for MATLAB post-processing.', [620, 190, 905, 250]);
-add_note(mdl, 'RealtimeViewer: display-only sink. It never feeds back into the controller or plant.', [755, 370, 1045, 430]);
+if enable_matlab_realtime_viewer
+    add_note(mdl, 'RealtimeViewer: MATLAB graphics display-only sink. It never feeds back into the controller or plant.', [755, 370, 1045, 430]);
+end
+if enable_6dof_animation
+    add_note(mdl, 'Aerospace6DoFAnimation: native Aerospace Blockset animation driven by SO(3) position and attitude.', [730, 375, 1155, 435]);
+end
 if enable_realtime_sync
     add_note(mdl, 'Real-Time Synchronization: keeps simulation time aligned with wall-clock time for joystick input.', [900, 465, 1160, 520]);
 end

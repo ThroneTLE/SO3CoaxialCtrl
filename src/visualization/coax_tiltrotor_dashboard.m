@@ -29,7 +29,7 @@ titleLabel.Layout.Row = 1;
 titleLabel.Layout.Column = [1 3];
 
 subLabel = uilabel(gl, ...
-    'Text', 'Position, R_EB attitude display, body rates, and actuator commands', ...
+    'Text', 'Position, R_EB attitude display, body rates, and physical commands', ...
     'FontSize', 13, ...
     'FontColor', [0.28 0.35 0.45]);
 subLabel.Layout.Row = 1;
@@ -122,7 +122,7 @@ gYaw.MajorTicks = -180:60:180;
 gYaw.Title = 'Yaw deg';
 gYaw.Value = rad2deg(data.euler(end, 3));
 
-% Command plot uses dual y axes: rotor speed and tilt angle.
+% Command plot uses dual y axes: force/moment and tilt angle.
 axCmd = uiaxes(gl);
 axCmd.Layout.Row = 3;
 axCmd.Layout.Column = [7 12];
@@ -138,7 +138,7 @@ cmdMarker1 = plot(axCmd, data.t(end), data.cmd(end, 1), 'o', ...
     'MarkerFaceColor', [0.07 0.40 0.85], 'MarkerEdgeColor', 'w', 'MarkerSize', 8);
 cmdMarker2 = plot(axCmd, data.t(end), data.cmd(end, 2), 'o', ...
     'MarkerFaceColor', [0.86 0.20 0.18], 'MarkerEdgeColor', 'w', 'MarkerSize', 8);
-ylabel(axCmd, '\Omega (rad/s)');
+ylabel(axCmd, 'Force / moment');
 yyaxis(axCmd, 'right');
 plot(axCmd, data.t, rad2deg(data.cmd(:, 3)), '--', 'Color', [0.00 0.60 0.50], 'LineWidth', 1.6);
 plot(axCmd, data.t, rad2deg(data.cmd(:, 4)), '--', 'Color', [0.65 0.25 0.75], 'LineWidth', 1.6);
@@ -147,7 +147,7 @@ cmdMarker3 = plot(axCmd, data.t(end), rad2deg(data.cmd(end, 3)), 's', ...
 cmdMarker4 = plot(axCmd, data.t(end), rad2deg(data.cmd(end, 4)), 's', ...
     'MarkerFaceColor', [0.65 0.25 0.75], 'MarkerEdgeColor', 'w', 'MarkerSize', 7);
 ylabel(axCmd, 'Tilt (deg)');
-legend(axCmd, {'\Omega_u', '\Omega_l', '\alpha', '\beta'}, 'Location', 'best');
+legend(axCmd, {'T_{total} N', 'M_{yaw} N*m', '\alpha', '\beta'}, 'Location', 'best');
 
 % Text panel for exact state values at the selected frame.
 infoPanel = uipanel(gl, ...
