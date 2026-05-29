@@ -9,12 +9,23 @@ function data = coax_tiltrotor_extract_logs(sim_out)
 x_rb = sim_out.get('x_rb');
 u_cmd = sim_out.get('u_cmd');
 ref_cmd = sim_out.get('ref_cmd');
+est_dbg = [];
+try
+    est_dbg = sim_out.get('est_dbg');
+catch
+    % Older models may not have estimator logging.
+end
 
 % Convert possible singleton dimensions into [samples x signal_width].
 data.t = x_rb.time(:);
 data.rb = normalize_values(x_rb.signals.values, 18);
 data.cmd = normalize_values(u_cmd.signals.values, 4);
 data.ref = normalize_values(ref_cmd.signals.values, 4);
+if ~isempty(est_dbg)
+    data.est_dbg = normalize_values(est_dbg.signals.values, 13);
+else
+    data.est_dbg = zeros(numel(data.t), 13);
+end
 
 % Split the packed state and preallocate derived arrays.
 n = size(data.rb, 1);

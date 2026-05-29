@@ -57,6 +57,17 @@ Run a non-GUI smoke test:
 run_coax_tiltrotor_demo(false, 0.02)
 ```
 
+Run PX4-style stabilized mode without position odometry:
+
+```matlab
+data = run_coax_tiltrotor_stabilized_demo(false, 0.02);
+plot(data.t, data.est_dbg(:, 6:7)); grid on
+legend('Ixx hat', 'Iyy hat')
+```
+
+In stabilized mode `ref_cmd` means normalized sticks:
+`[roll_stick; pitch_stick; throttle_stick; yaw_stick]`.
+
 Run realtime/manual-control mode:
 
 ```matlab
@@ -75,13 +86,13 @@ run_coax_tiltrotor_realtime(0.01, 300, 30)
 |---|---|---|---|
 | Reference steps | time | `x_ref`, `y_ref`, `z_ref`, `psi_ref` | Creates the demo command sequence. |
 | `ref_mux` | four scalar references | `ref_cmd = [x_ref; y_ref; z_ref; psi_ref]` | Packs references for controller, logger, and viewer. |
-| `Controller` | SO(3) state `x_rb`, reference `ref_cmd` | `u_cmd = [T_total_N; M_yaw_Nm; alpha; beta]` | Computes physical thrust, yaw moment, and series-tilt commands. |
+| `Controller` | SO(3) state `x_rb`, reference `ref_cmd` | `u_cmd = [T_total_N; M_yaw_Nm; alpha; beta]`, `est_dbg` | Computes physical thrust, yaw moment, series-tilt commands, and estimator monitor values. |
 | `CmdMemory` | current `u_cmd` | previous-step `u_cmd` | Breaks the controller/plant algebraic loop and initializes hover command. |
 | `SO3RigidBodyPlant` | actuator command `u_cmd` | state `x_rb` | Integrates the SO(3) rigid-body equations. |
 | `RigidBodyDemux` | `x_rb` | `rE`, `vB`, `R_EB`, `omegaB` | Splits the state for scopes and diagnostics. |
 | `PositionScope` | `rE` | display only | Shows NED position in Simulink. |
 | `BodyRateScope` | `omegaB` | display only | Shows body rates `[p; q; r]`. |
-| `ref_log`, `u_cmd_log`, `x_rb_log` | reference, command, state | MATLAB workspace logs | Provide data for post-processing plots. |
+| `ref_log`, `u_cmd_log`, `x_rb_log`, `est_dbg_log` | reference, command, state, estimates | MATLAB workspace logs | Provide data for post-processing plots and estimator convergence checks. |
 | `RealtimeViewer` | `x_rb`, `ref_cmd`, `u_cmd` | display only | Opens the realtime MATLAB graphics viewer when enabled. |
 | `PoseFor6DoFAnimation` | `x_rb` | `position`, `euler` | Converts the SO(3) state to native animation inputs. |
 | `Aerospace6DoFAnimation` | `position`, `euler` | display only | Native Aerospace Blockset realtime 6DoF animation. |
@@ -116,5 +127,5 @@ The calibration model used to derive this mapping is kept at
 - The position loop is a PD loop, not a full PID loop.
 - Tuned gains live in `init_coax_tiltrotor_params.m` under `p.ctrl`.
 - Acceleration limits are `p.ctrl.acc_limit.xy` and `p.ctrl.acc_limit.z`.
-- V1 adaptive control estimates conservative scale and bias terms only; it does
-  not estimate the full inertia matrix online.
+- V1 adaptive control estimates conservative scale and bias terms, and logs a
+  simple RLS estimate of `Ixx/Iyy` for scope-visible excitation experiments.

@@ -46,3 +46,8 @@ run_coax_tiltrotor_demo(false, 0.02)
 ```
 
 如果这两步都通过，再打开 `.slx` 看模块结构。
+
+
+cd('D:\Project_ALL\MATLAB_Simulink\shiliang')
+startup_coax_tiltrotor_project
+data = run_coax_tiltrotor_stabilized_demo(false, 0.02);
